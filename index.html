@@ -233,6 +233,8 @@ const SIGNATURES = [
 
 const $ = (id) => document.getElementById(id);
 let ligne = null;
+let idLigne = null;      // id brut de la ligne sélectionnée
+let mappings = null;     // {nom attendu par le widget -> colonne réelle de la table}
 
 function statut(msg, type) {
   const s = $("statut"); s.textContent = msg; s.className = type || "";
@@ -301,13 +303,15 @@ function construireSignatures() {
 }
 
 async function ecrireSignature(s, valeur, message) {
-  if (!ligne) return;
-  if (ligne[s.col] === undefined) {
+  if (!ligne || idLigne == null) return;
+  const reelle = mappings ? mappings[s.col] : (ligne[s.col] !== undefined ? s.col : null);
+  if (!reelle || typeof reelle !== "string") {
     statut("La colonne « " + s.col + " » n'est pas associée (panneau de droite du widget).", "err");
     return;
   }
   try {
-    await grist.getTable().update({ id: ligne.id, fields: grist.mapColumnNamesBack({ [s.col]: valeur }) });
+    const tableId = await grist.selectedTable.getTableId();
+    await grist.docApi.applyUserActions([["UpdateRecord", tableId, idLigne, { [reelle]: valeur }]]);
     if (valeur) s.pad.effacer();
     statut(message, "ok");
   } catch (e) { console.error(e); statut("Enregistrement impossible : " + (e.message || e), "err"); }
@@ -413,8 +417,12 @@ if (typeof grist !== "undefined") {
     columns: COLONNES.map((n) => ({ name: n, optional: true })),
     allowSelectBy: true,
   });
-  grist.onRecord((rec) => { ligne = grist.mapColumnNames(rec) || null; majAffichage(); });
-  grist.onNewRecord && grist.onNewRecord(() => { ligne = null; majAffichage(); });
+  grist.onRecord((rec, map) => {
+    ligne = grist.mapColumnNames(rec) || null;
+    idLigne = rec ? rec.id : null; mappings = map || null;
+    majAffichage();
+  });
+  grist.onNewRecord && grist.onNewRecord(() => { ligne = null; idLigne = null; majAffichage(); });
 }
 $("btn").addEventListener("click", generer);
 majAffichage();
