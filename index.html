@@ -257,7 +257,7 @@ function creerPad(canvas) {
     last = p; vide = false;
   };
   canvas.addEventListener("pointerdown", (e) => {
-    if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     dessine = true; last = pos(e); trace({ x: last.x + 0.01, y: last.y }); e.preventDefault();
   });
   canvas.addEventListener("pointermove", (e) => { if (dessine) { trace(pos(e)); e.preventDefault(); } });
@@ -304,9 +304,10 @@ function construireSignatures() {
 
 async function ecrireSignature(s, valeur, message) {
   if (!ligne || idLigne == null) return;
-  const reelle = mappings ? mappings[s.col] : (ligne[s.col] !== undefined ? s.col : null);
+  const associee = mappings && typeof mappings[s.col] === "string" ? mappings[s.col] : null;
+  const reelle = associee || (ligne[s.col] !== undefined ? s.col : null);
   if (!reelle || typeof reelle !== "string") {
-    statut("La colonne « " + s.col + " » n'est pas associée (panneau de droite du widget).", "err");
+    statut("La colonne « " + s.col + " » est introuvable : associez-la dans le panneau de droite, ou créez-la (type Texte) avec ce nom exact.", "err");
     return;
   }
   try {
@@ -338,7 +339,7 @@ function majAffichage() {
   });
   if (!ok) {
     $("titre").textContent = "Sélectionnez une ligne";
-    $("detail").textContent = "Si rien ne s'affiche, associez les colonnes dans le panneau de droite du widget.";
+    $("detail").textContent = "Si rien ne s'affiche, vérifiez la source de données et « Sélectionner par » dans le panneau de droite.";
     return;
   }
   const nb = (Array.isArray(ligne.Preuves) ? ligne.Preuves : []).filter(Number.isInteger).length;
@@ -414,12 +415,17 @@ construireSignatures();
 if (typeof grist !== "undefined") {
   grist.ready({
     requiredAccess: "full",   // nécessaire pour télécharger les pièces jointes et écrire les signatures
-    columns: COLONNES.map((n) => ({ name: n, optional: true })),
+    columns: COLONNES.map((n) => ({ name: n, optional: true })),   // mappage possible mais jamais obligatoire
     allowSelectBy: true,
   });
+  // Mode hybride : on part des colonnes de la table (noms exacts), puis les colonnes associées
+  // dans le panneau de droite les remplacent. Sans aucune association, ça marche quand même.
   grist.onRecord((rec, map) => {
-    ligne = grist.mapColumnNames(rec) || null;
-    idLigne = rec ? rec.id : null; mappings = map || null;
+    if (!rec) { ligne = null; idLigne = null; majAffichage(); return; }
+    let associees = null;
+    try { associees = grist.mapColumnNames(rec); } catch (e) {}
+    ligne = Object.assign({}, rec, associees || {});
+    idLigne = rec.id; mappings = map || null;
     majAffichage();
   });
   grist.onNewRecord && grist.onNewRecord(() => { ligne = null; idLigne = null; majAffichage(); });
